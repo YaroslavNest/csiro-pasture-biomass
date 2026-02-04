@@ -1,71 +1,142 @@
-# CSIRO-MLA Pasture Biomass Estimation — ResNet18 Baseline
+# CSIRO-MLA Pasture Biomass Estimation
 
-Repository for my solution to the **CSIRO-MLA Pasture Biomass Estimation** Kaggle competition.
+Repository with experiments for the Kaggle competition  
+**CSIRO-MLA Pasture Biomass Estimation**.
 
-## Task
+**Task:**  
+Given a single pasture image, predict **5 continuous biomass-related targets**.  
+Evaluation metric: **weighted R²** over the 5 targets.
 
-Given a single pasture image, predict **5 continuous targets** related to pasture biomass.  
-The competition metric is a **weighted R² score** over the 5 targets (with weights defined in the competition).
+The repository contains:
+- one **baseline CNN model**
+- two **final experiments** with more advanced architectures.
 
-This repository currently contains an **image-only baseline** using a pretrained ResNet18.
+---
 
-## Approach (current baseline)
+## Notebook 0 — ResNet18 Baseline
 
-### Data
+**Location:** `notebooks/`  
+**Description:**  
+Image-only baseline using a pretrained **ResNet18**.
 
-- Only image data is used (no tabular features yet).
-- Original image size: **2000×1000**.
-- Preprocessing:
-  - Resize to **224×224**.
-  - Normalization with standard ImageNet statistics (as used for ResNet).
+### Key points
+
+- **Input:** resized images (ImageNet normalization)
+- **Model:**
+  - ResNet18 pretrained on ImageNet
+  - simple regression head with **5 outputs**
+- **Training:**
+  - **5-fold cross-validation**
+  - OOF predictions collected
+- **Inference:**
+  - averaging predictions from all 5 folds
+
+### Result
+
+- OOF weighted R²: **≈ 0.44**
+- Public leaderboard weighted R²: **≈ 0.46**
+
+This notebook serves as a **reference baseline** and sanity check for further experiments.
+
+---
+
+## Notebook 1 — CNN Ensemble (ResNet + ConvNeXt)
+
+**File:**  
+`ens4_r34_r50_convnext_tiny_0.45507.ipynb`
+
+### Approach
+
+An **image-only ensemble** of four convolutional models trained on the full dataset (no cross-validation).
+
+### Data & Augmentations
+
+Three augmentation setups:
+
+- **256×256** with `RandomResizedCrop`
+- **384×384** with `RandomResizedCrop`
+- **384×384** with simple `Resize`
+
+Common augmentations:
+
+- horizontal flip
+- color jitter
+- ImageNet normalization
+
+### Models
+
+Four independently trained models:
+
+- **ResNet34** — 256×256
+- **ResNet50** — 384×384
+- **ResNet34** — 384×384 (Resize-only)
+- **ConvNeXt-Tiny** — 256×256
+
+All backbones use ImageNet pretrained weights with a lightweight regression head for **5 targets**.
+
+### Ensembling & Post-processing
+
+Blending scheme:
+
+```text
+0.3 * ResNet34 +
+0.3 * ResNet50 +
+0.3 * ConvNeXt +
+0.1 * ResNet34 (Resize-only)
+```
+Additional post-processing:
+
+- non-negativity constraints
+- ridge stacking for the *Dry_Dead_g* target
+
+### Result
+
+- **Private score:** **0.45507**
+
+---
+
+## Notebook 2 — DINO-ViT Regressor
+
+**File:**  
+`vit_score_0.52560.ipynb`
+
+### Approach
+
+A **single-model** solution based on a Vision Transformer pretrained with **DINO self-supervised learning**.
+
+### Data & Augmentations
+
+- **Input resolution:** **384×384**
+- **Augmentations:**
+  - horizontal & vertical flips
+  - color jitter
+  - resize + ImageNet normalization
 
 ### Model
 
-- Backbone: **ResNet18** pretrained on ImageNet.
-- The original classification head is replaced with:
-  - a small regression head,
-  - dropout,
-  - **5 outputs** (one per target).
+- **Backbone:** **ViT-Small (DINO pretrained)**
+- **Architecture:**
+  - DINO backbone
+  - **5 independent regression heads** (one per target)
 
 ### Training
 
-- Loss: **SmoothL1Loss (Huber)**.
-- Optimizer: **AdamW**.
-- Learning rate scheduler: standard LR scheduler (step-based / cosine; see notebook for details).
-- Cross-validation: **5-fold** CV on training data.
-- For each fold:
-  - train on 4 folds, validate on 1 fold,
-  - save the best model checkpoint.
+- **Cross-validation:** **StratifiedKFold**
+  - stratification by **State**
+  - seed selected to minimize fold variance
+- **Loss:** **Weighted SmoothL1**, aligned with competition metric
 
-During cross-validation, I collect **out-of-fold (OOF) predictions** for every training sample:
-- each object is predicted by a model that **never saw it during training**;
-- this gives a **honest OOF estimate** of model quality.
+No ensembling and no post-processing.
 
-### Inference & Ensembling
+### Result
 
-- I train **5 separate models** (one per fold).
-- On the test set, I run inference with all 5 models and **average** their predictions:
-  - this gives the final submission file.
+- **Private score:** **0.56297**
 
-## Results
+---
 
-- OOF weighted R²: **≈ 0.4419**
-- Public leaderboard weighted R²: **≈ 0.46**
+## Notes
 
-The close match between OOF and public leaderboard scores suggests that the cross-validation setup is reasonably well aligned with the competition.
-
-## Repository structure
-
-```text
-csiro-pasture-biomass-baseline/
-  notebooks/
-    01_resnet18_images_only_5fold.ipynb   # main baseline notebook
-  models/
-    01_resnet18_images_only_5fold/
-      resnet18_fold1.pt                     # model trained on fold 1
-      resnet18_fold2.pt                     # model trained on fold 2
-      resnet18_fold3.pt		            # model trained on fold 3
-      resnet18_fold4.pt                     # model trained on fold 4
-      resnet18_fold5.pt                     # model trained on fold 5
-  README.md
-  .gitignore
+- Only notebooks are included; **datasets and model weights are not stored**.
+- The repository intentionally keeps:
+  - a simple baseline,
+  - and two stronger, conceptually different solutions (CNN ensemble vs ViT+DINO).
